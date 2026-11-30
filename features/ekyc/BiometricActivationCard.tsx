@@ -125,7 +125,7 @@ export function BiometricActivationCard({
           stage: "DEVICE_CHECK",
           status: "FAILED",
           errCode: err.errCode || err.reason,
-          detail: err.message,
+          detail: [err.scan, err.message].filter(Boolean).join(" "),
         });
       }
       setError(err instanceof Error ? err.message : "Could not detect fingerprint scanner.");
@@ -219,7 +219,7 @@ export function BiometricActivationCard({
           stage: "BIOMETRIC_CAPTURE",
           status: "FAILED",
           errCode: err.errCode || err.reason,
-          detail: `${err.shape ? `[${err.shape}] ` : ""}${err.message}`,
+          detail: [err.scan, err.shape ? `[${err.shape}]` : "", err.message].filter(Boolean).join(" "),
         });
       }
       setError(formatApiError(err, "Biometric verification could not be completed. Please try again."));
@@ -334,7 +334,7 @@ export function BiometricActivationCard({
           stage: "BIOMETRIC_CAPTURE",
           status: "FAILED",
           errCode: err.errCode || err.reason,
-          detail: `${err.shape ? `[${err.shape}] ` : ""}${err.message}`,
+          detail: [err.scan, err.shape ? `[${err.shape}]` : "", err.message].filter(Boolean).join(" "),
         });
       }
       setError(formatApiError(err, "OTP verification or biometric capture could not be completed."));

@@ -27,7 +27,7 @@ import { inr, when } from "@/lib/format";
 import { useSession } from "@/stores/session.store";
 import { Alert, Field, Modal, StatusPill } from "@/components/ui/primitives";
 import { Flash, useFlash } from "@/features/admin/AdminChrome";
-import { capture, deviceInfo, discover, readLocation } from "@/features/ekyc/rd-service";
+import { capture, deviceInfo, discover, RdError, readLocation } from "@/features/ekyc/rd-service";
 
 const DEFAULT_EKYC_WADH = "E0jzJ/P8UopUHAieZn8CKqS4WPMi5ZSYXgfnlfkWjrc=";
 const POPULAR_AMOUNTS = [500, 1000, 2000, 3000, 5000];
@@ -366,6 +366,24 @@ export function DmtDesk({ embedded = false }: { embedded?: boolean }) {
     }
   }
 
+  async function logScannerFailure(err: unknown, stage: string) {
+    if (!(err instanceof RdError) || !token) return;
+    try {
+      await api("/api/v1/me/biometric/device-event", {
+        token,
+        method: "POST",
+        body: JSON.stringify({
+          stage,
+          status: "FAILED",
+          errCode: err.errCode || err.reason,
+          detail: [err.scan, err.shape ? `[${err.shape}]` : "", err.message].filter(Boolean).join(" "),
+        }),
+      });
+    } catch {
+      /* telemetry must never block the scanner flow */
+    }
+  }
+
   async function handleCheckScanner() {
     flash.clear();
     setScannerNote(null);
@@ -376,6 +394,7 @@ export function DmtDesk({ embedded = false }: { embedded?: boolean }) {
         `L1 Scanner Ready: ${info.model || info.dpId || "RD Device"} (${info.serial || `port ${svc.port}`})`,
       );
     } catch (err) {
+      await logScannerFailure(err, "DEVICE_CHECK");
       flash.fail(err, "Could not detect L1 fingerprint scanner");
     }
   }
@@ -423,6 +442,7 @@ export function DmtDesk({ embedded = false }: { embedded?: boolean }) {
       resetOnboardingState();
       flash.ok("One-time customer eKYC completed! You can now add beneficiaries and transfer funds.");
     } catch (err) {
+      await logScannerFailure(err, "DMT_CAPTURE");
       flash.fail(err, "Customer fingerprint eKYC could not be completed");
     } finally {
       setEkycStage(null);

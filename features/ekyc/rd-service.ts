@@ -1,5 +1,9 @@
 const FIRST_PORT = 11100;
 const LAST_PORT = 11120;
+const PROBE_MS = 2000;
+const INFO_MS = 3000;
+const CAPTURE_MS = 60000;
+const PROBE_BATCH = 6;
 
 export class RdError extends Error {
   constructor(
@@ -8,6 +12,7 @@ export class RdError extends Error {
     readonly errCode = "",
     readonly errInfo = "",
     readonly shape = "",
+    readonly scan = "",
   ) {
     super(message);
   }
@@ -38,20 +43,57 @@ export type RdService = {
   rootUrl: string;
   infoUrl: string;
   captureUrl: string;
+  device?: DeviceInfo;
 };
 
-async function callUrl(url: string, method: string, body?: string) {
-  const response = await fetch(url, {
-    method,
-    headers: body ? { "Content-Type": "text/xml" } : undefined,
-    body,
-  });
-  return response.text();
+type Candidate = {
+  service: RdService;
+  status: string;
+  device?: DeviceInfo;
+};
+
+type ProbeHit = {
+  port: number;
+  protocol: "http" | "https";
+  xml: string;
+};
+
+let rememberedPort: number | null = null;
+
+async function callUrl(url: string, method: string, body?: string, timeoutMs = PROBE_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      method,
+      headers: body ? { "Content-Type": "text/xml" } : undefined,
+      body,
+      signal: controller.signal,
+    });
+    return response.text();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function attr(xml: string, name: string) {
-  const match = xml.match(new RegExp(`${name}="([^"]*)"`, "i"));
+  const match = xml.match(new RegExp(`\\b${name}="([^"]*)"`, "i"));
   return match?.[1] ?? "";
+}
+
+function serviceStatus(xml: string) {
+  const tag = xml.match(/<RDService\b[^>]*>/i)?.[0] ?? xml;
+  return attr(tag, "status").toUpperCase();
+}
+
+function isCorsError(error: unknown) {
+  if (!(error instanceof TypeError)) return false;
+  const message = error.message.toLowerCase();
+  return message.includes("cors") || message.includes("cross-origin") || message.includes("access-control");
+}
+
+function blocked(status: string) {
+  return status === "NOTREADY" || status === "USED";
 }
 
 function unique(values: string[]) {
@@ -80,58 +122,55 @@ function interfaceUrl(xml: string, id: string, rootUrl: string) {
   return rootUrl;
 }
 
-export async function discover(): Promise<RdService> {
-  let cors = false;
-  for (let port = FIRST_PORT; port <= LAST_PORT; port += 1) {
-    for (const protocol of ["http", "https"] as const) {
-      const rootUrl = `${protocol}://127.0.0.1:${port}/`;
-      try {
-        const xml = await callUrl(rootUrl, "RDSERVICE");
-        if (!xml.includes("RDService") && !xml.includes("rdservice")) continue;
-        const status = attr(xml, "status").toUpperCase();
-        if (status === "NOTREADY") {
-          throw new RdError(
-            "no_rd_service",
-            "The scanner service is running, but the device is not connected. Plug it in and try again.",
-          );
-        }
-        if (status === "USED") {
-          throw new RdError(
-            "no_rd_service",
-            "The scanner is in use by another app. Close that app and try again.",
-          );
-        }
-        const service: RdService = {
-          port,
-          rootUrl,
-          infoUrl: interfaceUrl(xml, "DEVICEINFO", rootUrl),
-          captureUrl: interfaceUrl(xml, "CAPTURE", rootUrl),
-        };
-        log("DISCOVER", { ok: true, port, info: service.infoUrl, capture: service.captureUrl });
-        return service;
-      } catch (error) {
-        if (error instanceof RdError) throw error;
-        if (error instanceof TypeError) cors = true;
-      }
-    }
-  }
-  log("DISCOVER", { ok: false, ports_tried: LAST_PORT - FIRST_PORT + 1, reason: cors ? "cors_blocked" : "no_rd_service" });
-  if (cors) {
-    throw new RdError(
-      "cors_blocked",
-      "The scanner is running but it is blocking this page. Allow this website in the scanner service, then try again.",
-    );
-  }
-  throw new RdError(
-    "no_rd_service",
-    "The fingerprint scanner service is not running. Start the RD service for this scanner, then try again.",
-  );
+function ports() {
+  const values: number[] = [];
+  for (let port = FIRST_PORT; port <= LAST_PORT; port += 1) values.push(port);
+  return values;
 }
 
-export async function deviceInfo(service: RdService): Promise<DeviceInfo> {
+async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      results[index] = await task(items[index]);
+    }
+  }
+  const workers = Math.min(limit, items.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+  return results;
+}
+
+async function probe(port: number, protocol: "http" | "https"): Promise<ProbeHit | "cors" | null> {
+  const rootUrl = `${protocol}://127.0.0.1:${port}/`;
+  try {
+    const xml = await callUrl(rootUrl, "RDSERVICE", undefined, PROBE_MS);
+    if (!xml.includes("RDService") && !xml.includes("rdservice")) return null;
+    return { port, protocol, xml };
+  } catch (error) {
+    return isCorsError(error) ? "cors" : null;
+  }
+}
+
+function candidateFrom(hit: ProbeHit): Candidate {
+  const rootUrl = `${hit.protocol}://127.0.0.1:${hit.port}/`;
+  return {
+    status: serviceStatus(hit.xml),
+    service: {
+      port: hit.port,
+      rootUrl,
+      infoUrl: interfaceUrl(hit.xml, "DEVICEINFO", rootUrl),
+      captureUrl: interfaceUrl(hit.xml, "CAPTURE", rootUrl),
+    },
+  };
+}
+
+async function readDevice(service: RdService): Promise<DeviceInfo | undefined> {
   for (const url of unique([service.infoUrl, service.rootUrl])) {
     try {
-      const xml = await callUrl(url, "DEVICEINFO");
+      const xml = await callUrl(url, "DEVICEINFO", undefined, INFO_MS);
       const model = attr(xml, "mi");
       if (!model && !xml.toLowerCase().includes("deviceinfo")) continue;
       const info: DeviceInfo = {
@@ -148,6 +187,114 @@ export async function deviceInfo(service: RdService): Promise<DeviceInfo> {
     }
   }
   log("DEVICE_INFO", { ok: false, port: service.port, reason: "device_info_failed" });
+  return undefined;
+}
+
+async function confirm(candidate: Candidate): Promise<Candidate> {
+  if (blocked(candidate.status)) return candidate;
+  const device = await readDevice(candidate.service);
+  if (!device) return candidate;
+  return { ...candidate, device, service: { ...candidate.service, device } };
+}
+
+function choose(candidates: Candidate[]) {
+  const byPort = (left: Candidate, right: Candidate) => left.service.port - right.service.port;
+  const withSerial = candidates.filter((candidate) => candidate.device?.serial).sort(byPort);
+  if (withSerial.length) return withSerial[0];
+  const ready = candidates.filter((candidate) => candidate.status === "READY").sort(byPort);
+  if (ready.length) return ready[0];
+  return candidates.filter((candidate) => !blocked(candidate.status)).sort(byPort)[0];
+}
+
+function scanSummary(candidates: Candidate[]) {
+  return candidates
+    .map((candidate) => {
+      const note = candidate.device?.serial ? "" : candidate.status === "READY" ? "/no-device" : "";
+      return `${candidate.service.port}:${candidate.status || "UNKNOWN"}${note}`;
+    })
+    .join(",");
+}
+
+function failDiscovery(candidates: Candidate[], sawCors: boolean): never {
+  const scan = scanSummary(candidates);
+  log("DISCOVER", { ok: false, ports_tried: LAST_PORT - FIRST_PORT + 1, scan: scan || "none", reason: sawCors ? "cors_blocked" : "no_rd_service" });
+  if (!candidates.length) {
+    if (sawCors) {
+      throw new RdError(
+        "cors_blocked",
+        "The scanner is running but it is blocking this page. Allow this website in the scanner service, then try again.",
+        "",
+        "",
+        "",
+        scan,
+      );
+    }
+    throw new RdError(
+      "no_rd_service",
+      "The fingerprint scanner service is not running. Start the RD service for this scanner, then try again.",
+      "",
+      "",
+      "",
+      scan,
+    );
+  }
+  const found = scan ? ` Found ${scan}.` : "";
+  throw new RdError(
+    "no_rd_service",
+    `The scanner service is running, but no fingerprint device is available. Close the vendor RD Management Tool or any other app using the scanner, press Refresh there, then try again.${found}`,
+    "",
+    "",
+    "",
+    scan,
+  );
+}
+
+async function scan(protocol: "http" | "https") {
+  let sawCors = false;
+  const hits = await mapPool(ports(), PROBE_BATCH, async (port) => {
+    const hit = await probe(port, protocol);
+    if (hit === "cors") sawCors = true;
+    return hit && hit !== "cors" ? hit : null;
+  });
+  return { hits: hits.filter((hit): hit is ProbeHit => hit !== null), sawCors };
+}
+
+export async function discover(): Promise<RdService> {
+  if (rememberedPort != null) {
+    const remembered = await probe(rememberedPort, "http") ?? await probe(rememberedPort, "https");
+    if (remembered && remembered !== "cors") {
+      const confirmed = await confirm(candidateFrom(remembered));
+      if (confirmed.device?.serial) {
+        log("DISCOVER", { ok: true, port: confirmed.service.port, remembered: true, status: confirmed.status });
+        rememberedPort = confirmed.service.port;
+        return confirmed.service;
+      }
+    }
+  }
+
+  const http = await scan("http");
+  const found = http.hits.length ? http : await scan("https");
+  const candidates: Candidate[] = [];
+  for (const hit of found.hits) {
+    candidates.push(await confirm(candidateFrom(hit)));
+  }
+  const best = choose(candidates);
+  if (!best) failDiscovery(candidates, http.sawCors || found.sawCors);
+  rememberedPort = best.service.port;
+  log("DISCOVER", {
+    ok: true,
+    port: best.service.port,
+    status: best.status,
+    serial: best.device?.serial || "",
+    scan: scanSummary(candidates),
+  });
+  return best.service;
+}
+
+export async function deviceInfo(service: RdService): Promise<DeviceInfo> {
+  if (service.device) return service.device;
+  const info = await readDevice(service);
+  if (info) return info;
   throw new RdError(
     "device_info_failed",
     "The scanner was found, but its details could not be read. Reconnect it and try again.",
@@ -193,7 +340,7 @@ async function captureXml(service: RdService, body: string) {
   let last = "";
   for (const url of unique([service.captureUrl, service.rootUrl])) {
     try {
-      const xml = await callUrl(url, "CAPTURE", body);
+      const xml = await callUrl(url, "CAPTURE", body, CAPTURE_MS);
       if (xml.includes("PidData") || xml.includes("errCode") || xml.includes("Resp")) return xml;
       last = xml;
     } catch {

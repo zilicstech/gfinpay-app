@@ -22,7 +22,7 @@ import { api, formatApiError } from "@/lib/api-client";
 import { inr, when } from "@/lib/format";
 import { useSession } from "@/stores/session.store";
 import { Alert, Modal, StatusPill } from "@/components/ui/primitives";
-import { capture, deviceInfo, discover, readLocation } from "@/features/ekyc/rd-service";
+import { capture, deviceInfo, discover, RdError, readLocation } from "@/features/ekyc/rd-service";
 
 type AepsMode = "CW" | "BE" | "MS";
 
@@ -193,6 +193,24 @@ export function AepsDesk({ embedded = false }: { embedded?: boolean }) {
       ? otpSession
       : null;
 
+  async function logScannerFailure(err: unknown, stage: string) {
+    if (!(err instanceof RdError) || !token) return;
+    try {
+      await api("/api/v1/me/biometric/device-event", {
+        token,
+        method: "POST",
+        body: JSON.stringify({
+          stage,
+          status: "FAILED",
+          errCode: err.errCode || err.reason,
+          detail: [err.scan, err.shape ? `[${err.shape}]` : "", err.message].filter(Boolean).join(" "),
+        }),
+      });
+    } catch {
+      /* telemetry must never block the scanner flow */
+    }
+  }
+
   async function handleCheckScanner() {
     setError(null);
     setScannerNote(null);
@@ -203,6 +221,7 @@ export function AepsDesk({ embedded = false }: { embedded?: boolean }) {
         `Scanner ready: ${info.model || info.rdsId || "L1 RD Service"} (Port ${info.port}${info.serial ? ` · SN ${info.serial}` : ""})`,
       );
     } catch (err) {
+      await logScannerFailure(err, "DEVICE_CHECK");
       setError(err instanceof Error ? err.message : "Could not detect L1 fingerprint scanner.");
     }
   }
@@ -235,6 +254,7 @@ export function AepsDesk({ embedded = false }: { embedded?: boolean }) {
       setAepsStatus(next);
       setScannerNote("Merchant daily biometric sign-in verified. Your AePS counter is unlocked!");
     } catch (err) {
+      await logScannerFailure(err, "AEPS_CAPTURE");
       setError(formatApiError(err, "Merchant biometric sign-in failed"));
     } finally {
       setScanStage(null);
@@ -376,6 +396,7 @@ export function AepsDesk({ embedded = false }: { embedded?: boolean }) {
         loadProfile().catch(() => undefined);
       }
     } catch (err) {
+      await logScannerFailure(err, "AEPS_CAPTURE");
       const msg = formatApiError(err, "AePS transaction could not be completed");
       setError(msg);
       if (activeOtpSession) {
