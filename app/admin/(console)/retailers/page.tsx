@@ -214,6 +214,7 @@ export default function RetailersPage() {
                   <th className="px-6 py-4">Hub</th>
                   <th className="px-6 py-4">Created By</th>
                   <th className="px-6 py-4">Created On</th>
+                  <th className="px-6 py-4">Where they are</th>
                   <th className="px-6 py-4">Status</th>
                   <th className="px-6 py-4 text-right">Action</th>
                 </tr>
@@ -311,6 +312,17 @@ export default function RetailersPage() {
                         {u.created_at ? when(u.created_at) : "—"}
                       </td>
 
+                      <td className="px-6 py-4 max-w-[16rem]">
+                        <p className={`text-xs font-semibold ${
+                          u.progress_state === "BLOCKED"
+                            ? "text-rose-700"
+                            : u.progress_state === "DONE"
+                              ? "text-emerald-700"
+                              : "text-navy-900"
+                        }`}>
+                          {u.progress_headline || "—"}
+                        </p>
+                      </td>
                       {/* 6. Status */}
                       <td className="px-6 py-4">
                         <StatusPill value={u.status} />

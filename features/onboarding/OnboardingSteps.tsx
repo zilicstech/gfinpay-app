@@ -62,8 +62,8 @@ export type OnboardingIdentityData = {
   digilockerPanNumber?: string;
   panVerified?: boolean;
   panLast4?: string;
+  declaredName?: string;
   panName?: string;
-  panNameMatchScore?: number;
   panSource?: string;
   panMaskedAadhaar?: string;
   panAadhaarLast4?: string;
@@ -1263,8 +1263,9 @@ function SelfieStep({
         <div className="rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs text-emerald-900 flex flex-wrap items-center justify-between gap-2">
           <span>
             PAN Verified: <strong>••••••{state.identity.panLast4}</strong>
+            {state.identity.panName ? ` · ${state.identity.panName}` : ""}
           </span>
-          <span>Name Match: {state.identity.panNameMatchScore ?? 100}%</span>
+          <span>{state.identity.panSource === "MANUAL_UPLOAD" ? "PAN captured on phone" : "PAN from DigiLocker"}</span>
           <span
             className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
               state.identity.aadhaarPanLinked

@@ -20,6 +20,7 @@ export type UserRow = {
   id: string;
   user_type: string;
   full_name: string;
+  name_source?: string | null;
   code?: string;
   mobile: string;
   email?: string;
@@ -47,6 +48,8 @@ export type UserRow = {
   business_verified?: boolean;
   aadhaar_pan_linked?: boolean;
   face_review_status?: string;
+  progress_headline?: string;
+  progress_state?: string;
   created_at?: string;
   created_by?: string;
   created_by_name?: string;

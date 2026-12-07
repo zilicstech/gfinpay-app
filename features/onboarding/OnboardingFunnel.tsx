@@ -518,9 +518,9 @@ export function OnboardingFunnel({ scope }: { scope: "ADMIN" | "DISTRIBUTOR" }) 
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400 font-bold uppercase block text-[10px]">Match Scores</span>
+                        <span className="text-slate-400 font-bold uppercase block text-[10px]">Names</span>
                         <span className="font-bold text-navy-950 mt-0.5 block">
-                          Name: {String(detail.identity?.panNameMatchScore ?? "—")}% · Face: {String(detail.identity?.faceScore ?? "—")}%
+                          Given: {String(detail.identity?.declaredName || "—")} · Aadhaar: {String(detail.identity?.aadhaarName || "—")} · PAN: {String(detail.identity?.panName || "—")}
                         </span>
                       </div>
                     </>

@@ -199,7 +199,116 @@ type AdminVerificationDetail = {
     url?: string;
   }[];
   events?: VerificationEventRow[];
+  progress?: PartnerProgress;
 };
+
+type PartnerProgressStep = {
+  key: string;
+  label: string;
+  state: "DONE" | "CURRENT" | "LEFT" | "BLOCKED" | "WAITING" | string;
+  detail?: string | null;
+};
+
+type PartnerProgress = {
+  headline?: string;
+  state?: string;
+  steps?: PartnerProgressStep[];
+  journey?: {
+    purpose?: string;
+    status?: string;
+    currentStep?: string;
+    lastActivityAt?: string;
+  } | null;
+  events?: {
+    step: string;
+    label?: string;
+    outcome: string;
+    at?: string;
+    note?: string | null;
+  }[];
+};
+
+function progressTone(state?: string) {
+  if (state === "BLOCKED") return "border-rose-200 bg-rose-50 text-rose-950";
+  if (state === "WAITING") return "border-amber-200 bg-amber-50 text-amber-950";
+  if (state === "DONE") return "border-emerald-200 bg-emerald-50 text-emerald-950";
+  return "border-slate-200 bg-slate-50 text-navy-950";
+}
+
+function PartnerProgressPanel({ progress }: { progress?: PartnerProgress | null }) {
+  if (!progress?.steps?.length) return null;
+  const steps = progress.steps;
+  return (
+    <section className="rounded-[2rem] border border-slate-200/80 bg-white p-6 shadow-sm space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-bold text-navy-950">Verification steps</h2>
+          <p className="text-xs text-slate-500 mt-1">
+            {progress.journey
+              ? `${progress.journey.purpose === "REVERIFY" ? "Re-verification" : "Onboarding"} · ${String(progress.journey.status || "").replaceAll("_", " ")}`
+              : "No live verification attempt. Steps below come from the profile."}
+          </p>
+        </div>
+      </div>
+      <div className={`rounded-2xl border px-4 py-3 text-sm font-semibold ${progressTone(progress.state)}`}>
+        {progress.headline}
+      </div>
+      <ol className="grid gap-2 sm:grid-cols-2">
+        {steps.map((step) => (
+          <li
+            key={step.key}
+            className="flex items-start gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 px-3 py-2.5"
+          >
+            <span
+              className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] font-bold ${
+                step.state === "DONE"
+                  ? "bg-emerald-100 text-emerald-800"
+                  : step.state === "BLOCKED"
+                    ? "bg-rose-100 text-rose-800"
+                    : step.state === "WAITING" || step.state === "CURRENT"
+                      ? "bg-amber-100 text-amber-900"
+                      : "bg-slate-200 text-slate-500"
+              }`}
+            >
+              {step.state === "DONE" ? "✓" : step.state === "BLOCKED" ? "!" : step.state === "LEFT" ? "·" : "→"}
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-navy-950">{step.label}</p>
+              {step.detail && step.state !== "DONE" && step.state !== "LEFT" && (
+                <p className="text-[11px] text-slate-500 mt-0.5">{step.detail}</p>
+              )}
+              {step.state === "LEFT" && <p className="text-[11px] text-slate-400 mt-0.5">Not reached</p>}
+              {step.state === "DONE" && <p className="text-[11px] text-emerald-700 mt-0.5">Done</p>}
+            </div>
+          </li>
+        ))}
+      </ol>
+      {progress.events && progress.events.length > 0 && (
+        <div className="space-y-2 border-t border-slate-100 pt-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Recent activity</p>
+          <ul className="space-y-1.5">
+            {progress.events.slice(0, 8).map((event, index) => (
+              <li key={`${event.step}-${event.at}-${index}`} className="flex flex-wrap items-baseline gap-x-2 text-xs text-slate-600">
+                <span className="font-semibold text-navy-950">{event.label || event.step.replaceAll("_", " ")}</span>
+                <span className={event.outcome === "FAILURE" ? "font-bold text-rose-700" : "text-slate-500"}>
+                  {event.outcome === "FAILURE" ? "Failed" : event.outcome === "SUCCESS" ? "Done" : "Noted"}
+                </span>
+                {event.note && <span>{event.note}</span>}
+                {event.at && <span className="text-slate-400">{when(event.at)}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function nameAsPer(source?: string | null): string | null {
+  if (source === "PAN") return "Name as per PAN";
+  if (source === "AADHAAR") return "Name as per Aadhaar";
+  return null;
+}
 
 function formatFileSize(bytes?: number | null): string {
   if (!bytes || bytes <= 0) return "—";
@@ -612,8 +721,6 @@ function PartnerInfoTab({
     (identity.panLast4 as string | undefined) ||
     user.kyc?.pan_last4;
 
-  const panMatchScore = identity.panNameMatchScore != null ? Number(identity.panNameMatchScore) : null;
-
   const permAddrObj =
     ((personal.permanentAddress || identity.permanentAddress) as Record<string, unknown> | undefined) ?? {};
 
@@ -690,6 +797,7 @@ function PartnerInfoTab({
     <div className="space-y-6">
       {section === "personal" && (
         <>
+          <PartnerProgressPanel progress={data?.progress} />
           {/* 1. Personal Identity Verification Overview & Flag Control */}
           <section className="rounded-[2rem] border border-slate-200/80 bg-white p-6 shadow-sm space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -893,11 +1001,20 @@ function PartnerInfoTab({
             <InfoField
               label="Full Name (Account)"
               value={user.full_name}
-              subtext={user.code ? `Partner Code: ${user.code}` : undefined}
+              subtext={
+                nameAsPer(user.name_source || String(identity.nameSource || "")) ||
+                (user.code ? `Partner Code: ${user.code}` : undefined)
+              }
             />
             <InfoField
-              label="Verified Name (Aadhaar / KYC)"
-              value={String(identity.fullName || personal.fullName || user.full_name || "")}
+              label="Name on Aadhaar"
+              value={String(identity.aadhaarName || identity.fullName || personal.fullName || "") || null}
+              subtext="From DigiLocker"
+            />
+            <InfoField
+              label="Name on PAN"
+              value={String(identity.panName || "") || null}
+              subtext={panSource === "MANUAL_UPLOAD" ? "PAN captured on phone" : "PAN from DigiLocker"}
             />
             <InfoField
               label="Date of Birth & Gender"
@@ -952,14 +1069,18 @@ function PartnerInfoTab({
               mono
               subtext={
                 <>
+                  {nameAsPer(user.name_source || String(identity.nameSource || "")) && (
+                    <span className="block">{nameAsPer(user.name_source || String(identity.nameSource || ""))}</span>
+                  )}
+                  {Boolean(identity.aadhaarName) && (
+                    <span className="block truncate">Aadhaar name: {String(identity.aadhaarName)}</span>
+                  )}
                   {Boolean(identity.panName) && (
-                    <span className="block truncate">Holder: {String(identity.panName)}</span>
+                    <span className="block truncate">PAN name: {String(identity.panName)}</span>
                   )}
-                  {panMatchScore != null && (
-                    <span className="block text-emerald-700 font-medium">
-                      Name Match: {panMatchScore}% · Source: {panSource === "MANUAL_UPLOAD" ? "Manual Upload" : "DigiLocker"}
-                    </span>
-                  )}
+                  <span className="block text-slate-600">
+                    PAN document: {panSource === "MANUAL_UPLOAD" ? "Captured on phone" : "DigiLocker"}
+                  </span>
                   <span
                     className={`block font-semibold ${
                       aadhaarPanLinked ? "text-emerald-700" : "text-rose-600"
@@ -1765,7 +1886,7 @@ function PartnerInfoTab({
                           {signatory.directorName} (DIN: {signatory.din || "—"}) is the primary account holder
                         </p>
                         <p className="text-emerald-800 mt-0.5">
-                          Name Match Score against Partner Personal KYC: <strong>{signatory.nameMatchScore ?? 100}%</strong>. Their verified Personal Identity KYC serves as the Authorized Signatory KYC.
+                          Their verified Personal Identity KYC serves as the Authorized Signatory KYC. Compare the director name with the Aadhaar and PAN names on the personal record.
                         </p>
                       </div>
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 border border-emerald-300 px-3 py-1 font-bold text-emerald-800 shrink-0">
@@ -1780,13 +1901,7 @@ function PartnerInfoTab({
                         <InfoField
                           label="Verified Aadhaar / PAN Name"
                           value={signatory.verifiedName || null}
-                          subtext={
-                            signatory.nameMatchScore != null ? (
-                              <span className={signatory.nameMatchScore >= 80 ? "text-emerald-700 font-bold" : "text-rose-700 font-bold"}>
-                                Director Name Match: {signatory.nameMatchScore}%
-                              </span>
-                            ) : undefined
-                          }
+                          subtext="Name returned by Aadhaar or PAN. Compare it with the MCA director name before approving."
                         />
                         <InfoField
                           label="Aadhaar / PAN Last 4"
@@ -2813,6 +2928,20 @@ export function AdminDistributorDetail() {
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-display font-bold text-white tracking-tight">
                 {user.full_name}
               </h1>
+              {nameAsPer(user.name_source) && (
+                <p className="mt-1 text-sm font-medium text-emerald-300">{nameAsPer(user.name_source)}</p>
+              )}
+              {user.progress_headline && (
+                <p className={`mt-2 max-w-2xl text-sm font-medium ${
+                  user.progress_state === "BLOCKED"
+                    ? "text-rose-300"
+                    : user.progress_state === "DONE"
+                      ? "text-emerald-300"
+                      : "text-amber-200"
+                }`}>
+                  {user.progress_headline}
+                </p>
+              )}
             </div>
 
             {/* Hub Territory Row */}
@@ -3479,6 +3608,20 @@ export function AdminRetailerDetail() {
               <h1 className="text-2xl sm:text-3xl lg:text-4xl font-display font-bold text-white tracking-tight">
                 {user.full_name}
               </h1>
+              {nameAsPer(user.name_source) && (
+                <p className="mt-1 text-sm font-medium text-emerald-300">{nameAsPer(user.name_source)}</p>
+              )}
+              {user.progress_headline && (
+                <p className={`mt-2 max-w-2xl text-sm font-medium ${
+                  user.progress_state === "BLOCKED"
+                    ? "text-rose-300"
+                    : user.progress_state === "DONE"
+                      ? "text-emerald-300"
+                      : "text-amber-200"
+                }`}>
+                  {user.progress_headline}
+                </p>
+              )}
             </div>
 
             {/* 1st Row: Location of the retailer only */}

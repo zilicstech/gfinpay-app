@@ -647,9 +647,11 @@ export function RetailerProfile() {
                     : "—"
                 }
               />
+              <Info label="Name on Aadhaar" value={String(identityData.aadhaarName || identityData.fullName || "—")} />
+              <Info label="Name on PAN" value={String(identityData.panName || "—")} />
               <Info
-                label="PAN Name Match Score"
-                value={identityData.panNameMatchScore != null ? `${String(identityData.panNameMatchScore)}%` : "—"}
+                label="PAN document"
+                value={identityData.panSource === "MANUAL_UPLOAD" ? "Captured on phone" : "DigiLocker"}
               />
               <Info
                 label="Manual Face Review Status"
