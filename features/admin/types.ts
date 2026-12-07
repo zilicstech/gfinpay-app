@@ -135,6 +135,47 @@ export type PlatformService = {
   enabled: boolean;
 };
 
+export type CommissionSlab = {
+  id?: string;
+  slabMin: number;
+  slabMax: number;
+  source: "BANK" | "CUSTOMER";
+  mode: "FIXED" | "PERCENT";
+  value: number;
+  customerChargeMin: number;
+  retailerSplit: number;
+  distributorSplit: number;
+  hubSplit: number;
+  platformSplit: number;
+};
+
+export type ServiceCommission = {
+  serviceCode: string;
+  name?: string;
+  description?: string;
+  txnType: string;
+  slabs: CommissionSlab[];
+  customerCapable: boolean;
+  vendorCommission?: number;
+};
+
+export type PlatformLedgerEntry = {
+  id: number;
+  entry_date?: string;
+  created_at?: string;
+  txn_type: string;
+  entry_kind: string;
+  direction: "CREDIT" | "DEBIT";
+  amount: number;
+  counterparty_type: string;
+  counterparty_ref?: string | null;
+  narration?: string;
+  transaction_id?: string | null;
+  retailer_name?: string | null;
+  distributor_name?: string | null;
+  hub_name?: string | null;
+};
+
 export type FdCatalogItem = {
   code: string;
   name: string;

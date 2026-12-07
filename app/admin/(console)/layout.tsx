@@ -22,6 +22,7 @@ const SUPER_NAV = [
   { href: "/admin/reports", label: "Reports" },
   { href: "/admin/audit", label: "Audit" },
   { href: "/admin/earnings", label: "Earnings" },
+  { href: "/admin/platform-ledger", label: "Platform ledger" },
   { href: "/admin/transactions", label: "Transactions" },
   { href: "/admin/settings", label: "Settings" },
 ];
@@ -44,6 +45,7 @@ const SUPER_ONLY = [
   "/admin/admins",
   "/admin/auditors",
   "/admin/settings",
+  "/admin/platform-ledger",
   "/admin/recon",
   "/admin/reports",
   "/admin/audit",

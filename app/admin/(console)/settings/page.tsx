@@ -20,12 +20,12 @@ import { useSession } from "@/stores/session.store";
 import { EmptyState, Modal, StatusPill } from "@/components/ui/primitives";
 import { Flash, FormModal, TextField, useFlash } from "@/features/admin/AdminChrome";
 import { BanksDesk } from "@/features/finance/BanksDesk";
-import { DmtBanksConsole } from "@/features/admin/DmtBanksConsole";
 import { FdCardsConsole } from "@/features/admin/FdCardsConsole";
 import { ProviderRoutingConsole } from "@/features/admin/ProviderRoutingConsole";
+import { CommissionsConsole } from "@/features/admin/CommissionsConsole";
 import type { Hub, PlatformService } from "@/features/admin/types";
 
-type Tab = "hubs" | "services" | "providers" | "fd-cards" | "banks" | "dmt-banks";
+type Tab = "hubs" | "services" | "commissions" | "providers" | "fd-cards" | "banks";
 
 export default function SettingsPage() {
   const token = useSession((s) => s.token);
@@ -53,24 +53,6 @@ export default function SettingsPage() {
   // Service toggle modal
   const [pendingService, setPendingService] = useState<PlatformService | null>(null);
   const [serviceBusy, setServiceBusy] = useState(false);
-  const [commission, setCommission] = useState<{
-    code: string;
-    name: string;
-    mode: "FLAT" | "PERCENT";
-    retailer: string;
-    distributor: string;
-    hub: string;
-    vendorCommission?: string;
-    surchargeMode?: "FLAT" | "PERCENT";
-    surchargeValue?: string;
-    surchargeMin?: string;
-  } | null>(null);
-  const [commissionBusy, setCommissionBusy] = useState(false);
-  const [dmtSurchargeSaved, setDmtSurchargeSaved] = useState<{
-    surchargeMode: "FLAT" | "PERCENT";
-    surchargeValue: number;
-    surchargeMin: number;
-  } | null>(null);
   const [hospiPrice, setHospiPrice] = useState<{
     sellingPrice: string;
     discount: string;
@@ -86,15 +68,11 @@ export default function SettingsPage() {
   async function load() {
     setLoading(true);
     try {
-      const [h, s, price, dmtComm] = await Promise.all([
+      const [h, s, price] = await Promise.all([
         api<Hub[]>("/api/v1/admin/hubs", { token }),
         api<PlatformService[]>("/api/v1/admin/services", { token }),
         api<{ sellingPrice?: number; discount?: number; payable?: number; vendorCommission?: number }>(
           "/api/v1/admin/hospi-cash/pricing",
-          { token },
-        ).catch(() => null),
-        api<{ surchargeMode?: string; surchargeValue?: number; surchargeMin?: number }>(
-          "/api/v1/admin/services/DMT/commission",
           { token },
         ).catch(() => null),
       ]);
@@ -106,13 +84,6 @@ export default function SettingsPage() {
           discount: Number(price.discount ?? 0),
           payable: Number(price.payable ?? 0),
           vendorCommission: Number(price.vendorCommission ?? 0),
-        });
-      }
-      if (dmtComm && dmtComm.surchargeValue != null) {
-        setDmtSurchargeSaved({
-          surchargeMode: dmtComm.surchargeMode === "FLAT" ? "FLAT" : "PERCENT",
-          surchargeValue: Number(dmtComm.surchargeValue ?? 0),
-          surchargeMin: Number(dmtComm.surchargeMin ?? 0),
         });
       }
     } catch (e) {
@@ -128,7 +99,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     const t = searchParams.get("tab");
-    if (t === "hubs" || t === "services" || t === "providers" || t === "fd-cards" || t === "banks" || t === "dmt-banks") setTab(t);
+    if (t === "hubs" || t === "services" || t === "commissions" || t === "providers" || t === "fd-cards" || t === "banks") setTab(t);
   }, [searchParams]);
 
   function selectTab(id: Tab) {
@@ -178,35 +149,6 @@ export default function SettingsPage() {
     }
   }
 
-  async function openCommission(code: string, name: string) {
-    try {
-      const current = await api<{
-        mode?: string;
-        retailer?: number | null;
-        distributor?: number | null;
-        hub?: number | null;
-        vendorCommission?: number | null;
-        surchargeMode?: string | null;
-        surchargeValue?: number | null;
-        surchargeMin?: number | null;
-      }>(`/api/v1/admin/services/${code}/commission`, { token });
-      setCommission({
-        code,
-        name,
-        mode: current.mode === "PERCENT" ? "PERCENT" : "FLAT",
-        retailer: String(current.retailer ?? 0),
-        distributor: String(current.distributor ?? 0),
-        hub: String(current.hub ?? 0),
-        vendorCommission: code === "HOSPI_CASH" ? String(current.vendorCommission ?? 0) : undefined,
-        surchargeMode: code === "DMT" ? (current.surchargeMode === "FLAT" ? "FLAT" : "PERCENT") : undefined,
-        surchargeValue: code === "DMT" ? String(current.surchargeValue ?? 1) : undefined,
-        surchargeMin: code === "DMT" ? String(current.surchargeMin ?? 10) : undefined,
-      });
-    } catch (e) {
-      flash.fail(e, "Could not load commission");
-    }
-  }
-
   function openHospiPrice() {
     setHospiPrice({
       sellingPrice: String(hospiSaved?.sellingPrice ?? 1000),
@@ -245,58 +187,6 @@ export default function SettingsPage() {
     }
   }
 
-  async function saveCommission(e: FormEvent) {
-    e.preventDefault();
-    if (!commission) return;
-    setCommissionBusy(true);
-    try {
-      const saved = await api<{
-        vendorCommission?: number;
-        surchargeMode?: string;
-        surchargeValue?: number;
-        surchargeMin?: number;
-      }>(`/api/v1/admin/services/${commission.code}/commission`, {
-        token,
-        method: "PUT",
-        body: JSON.stringify({
-          mode: commission.mode,
-          retailer: Number(commission.retailer || 0),
-          distributor: Number(commission.distributor || 0),
-          hub: Number(commission.hub || 0),
-          ...(commission.code === "HOSPI_CASH"
-            ? { vendorCommission: Number(commission.vendorCommission || 0) }
-            : {}),
-          ...(commission.code === "DMT"
-            ? {
-                surchargeMode: commission.surchargeMode ?? "PERCENT",
-                surchargeValue: Number(commission.surchargeValue || 0),
-                surchargeMin:
-                  commission.surchargeMode === "FLAT" ? 0 : Number(commission.surchargeMin || 0),
-              }
-            : {}),
-        }),
-      });
-      if (commission.code === "HOSPI_CASH") {
-        setHospiSaved((current) =>
-          current ? { ...current, vendorCommission: Number(saved.vendorCommission ?? 0) } : current,
-        );
-      }
-      if (commission.code === "DMT") {
-        setDmtSurchargeSaved({
-          surchargeMode: saved.surchargeMode === "FLAT" ? "FLAT" : "PERCENT",
-          surchargeValue: Number(saved.surchargeValue ?? commission.surchargeValue ?? 0),
-          surchargeMin: Number(saved.surchargeMin ?? commission.surchargeMin ?? 0),
-        });
-      }
-      flash.ok(`Commission saved for ${commission.name}.`);
-      setCommission(null);
-    } catch (e) {
-      flash.fail(e, "Could not save commission");
-    } finally {
-      setCommissionBusy(false);
-    }
-  }
-
   const filteredHubs = useMemo(() => {
     return hubs.filter((h) => {
       if (statusTab === "ACTIVE" && h.status !== "ACTIVE") return false;
@@ -328,7 +218,7 @@ export default function SettingsPage() {
             Platform Settings
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Manage hub territories, service rails, FD card providers, collection accounts, and DMT banks.
+            Manage hub territories, service rails, commissions, FD card providers, and collection accounts.
           </p>
         </div>
 
@@ -349,10 +239,10 @@ export default function SettingsPage() {
         {([
           ["hubs", `Regional Hubs (${hubs.length})`],
           ["services", `Service Rails (${services.filter((s) => s.enabled).length}/${services.length})`],
+          ["commissions", "Commissions"],
           ["providers", "Provider Routing"],
           ["fd-cards", "FD Cards"],
           ["banks", "Banks"],
-          ["dmt-banks", "DMT Banks"],
         ] as const).map(([id, label]) => (
           <button
             key={id}
@@ -568,18 +458,6 @@ export default function SettingsPage() {
                         {inr(hospiSaved.vendorCommission)}
                       </p>
                     )}
-                    {svc.code === "DMT" && dmtSurchargeSaved && (
-                      <p className="mt-2 text-xs font-semibold text-navy-950">
-                        Wallet surcharge:{" "}
-                        {dmtSurchargeSaved.surchargeMode === "FLAT"
-                          ? `${inr(dmtSurchargeSaved.surchargeValue)} flat`
-                          : `${dmtSurchargeSaved.surchargeValue}%${
-                              dmtSurchargeSaved.surchargeMin > 0
-                                ? ` (min ${inr(dmtSurchargeSaved.surchargeMin)})`
-                                : ""
-                            }`}
-                      </p>
-                    )}
                   </div>
 
                   <div className="pt-4 border-t border-slate-200/80 flex items-center justify-between gap-3">
@@ -593,13 +471,6 @@ export default function SettingsPage() {
                           Set price
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => openCommission(svc.code, svc.name)}
-                        className="text-xs font-bold text-navy-950 underline"
-                      >
-                        Set commission
-                      </button>
                     </div>
                     <button
                       type="button"
@@ -615,35 +486,15 @@ export default function SettingsPage() {
                   </div>
                 </div>
               ))}
-              <div className="rounded-3xl border border-slate-200/80 bg-slate-50/50 p-6 flex flex-col justify-between gap-4">
-                <div>
-                  <span className="font-mono text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-lg border border-emerald-200">
-                    FD_CARD
-                  </span>
-                  <h4 className="mt-2 font-display font-bold text-lg text-navy-950">FD Card</h4>
-                  <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                    Reward credited when a fixed deposit card conversion succeeds.
-                  </p>
-                </div>
-                <div className="pt-4 border-t border-slate-200/80">
-                  <button
-                    type="button"
-                    onClick={() => openCommission("FD_CARD", "FD Card")}
-                    className="text-xs font-bold text-navy-950 underline"
-                  >
-                    Set commission
-                  </button>
-                </div>
-              </div>
             </div>
           </div>
         </div>
       )}
 
+      {tab === "commissions" && <CommissionsConsole token={token} />}
       {tab === "providers" && <ProviderRoutingConsole />}
       {tab === "fd-cards" && <FdCardsConsole token={token} />}
       {tab === "banks" && <BanksDesk embedded />}
-      {tab === "dmt-banks" && <DmtBanksConsole />}
 
       {/* CREATE HUB MODAL */}
       <FormModal
@@ -692,103 +543,6 @@ export default function SettingsPage() {
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-secondary text-xs" disabled={hospiBusy} onClick={() => setHospiPrice(null)}>Cancel</button>
               <button type="submit" className="btn-primary text-xs" disabled={hospiBusy}>{hospiBusy ? "Saving..." : "Save price"}</button>
-            </div>
-          </form>
-        )}
-      </Modal>
-
-      <Modal
-        open={commission != null}
-        title={commission?.code === "DMT" ? "DMT surcharge & commission" : "Set commission"}
-        description={
-          commission?.code === "DMT"
-            ? "Configure both the DMT wallet surcharge debited from the retailer's MAIN operating wallet and the partner rewards credited on settlement."
-            : "One reward for the whole service. Flat is rupees. Percentage is of the transaction amount. It is credited to the rewards wallet when the service succeeds."
-        }
-      >
-        {commission && (
-          <form onSubmit={saveCommission} className="space-y-4">
-            <p className="text-sm font-bold text-navy-950">{commission.name}</p>
-            {commission.code === "DMT" && (
-              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
-                <div>
-                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                    DMT Wallet Surcharge (MAIN Wallet Debit)
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-slate-600">
-                    Debited on top of the transfer amount when the retailer initiates a DMT remittance.
-                  </p>
-                </div>
-                <div className="flex gap-2">
-                  {(["PERCENT", "FLAT"] as const).map((sMode) => (
-                    <button
-                      key={sMode}
-                      type="button"
-                      onClick={() => setCommission({ ...commission, surchargeMode: sMode })}
-                      className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
-                        (commission.surchargeMode ?? "PERCENT") === sMode
-                          ? "bg-navy-950 text-white"
-                          : "border border-slate-200 bg-white text-slate-600"
-                      }`}
-                    >
-                      {sMode === "PERCENT" ? "Percentage (%)" : "Flat amount (₹)"}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <TextField
-                    label={(commission.surchargeMode ?? "PERCENT") === "FLAT" ? "Flat surcharge (₹)" : "Surcharge (%)"}
-                    inputMode="numeric"
-                    value={commission.surchargeValue ?? "1"}
-                    onChange={(surchargeValue) => setCommission({ ...commission, surchargeValue })}
-                  />
-                  {(commission.surchargeMode ?? "PERCENT") === "PERCENT" && (
-                    <TextField
-                      label="Minimum surcharge (₹)"
-                      inputMode="numeric"
-                      value={commission.surchargeMin ?? "10"}
-                      onChange={(surchargeMin) => setCommission({ ...commission, surchargeMin })}
-                    />
-                  )}
-                </div>
-              </div>
-            )}
-            {commission.code === "DMT" && (
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500 pt-1">
-                Partner Rewards Commission (Credited to REWARDS Wallet)
-              </p>
-            )}
-            <div className="flex gap-2">
-              {(["FLAT", "PERCENT"] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setCommission({ ...commission, mode })}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-bold ${commission.mode === mode ? "bg-navy-950 text-white" : "border border-slate-200 text-slate-600"}`}
-                >
-                  {mode === "FLAT" ? "Flat amount" : "Percentage"}
-                </button>
-              ))}
-            </div>
-            <TextField label={commission.mode === "FLAT" ? "Retailer (₹)" : "Retailer (%)"} value={commission.retailer} onChange={(retailer) => setCommission({ ...commission, retailer })} />
-            <TextField label={commission.mode === "FLAT" ? "Distributor (₹)" : "Distributor (%)"} value={commission.distributor} onChange={(distributor) => setCommission({ ...commission, distributor })} />
-            <TextField label={commission.mode === "FLAT" ? "Hub (₹)" : "Hub (%)"} value={commission.hub} onChange={(hub) => setCommission({ ...commission, hub })} />
-            {commission.code === "HOSPI_CASH" && (
-              <>
-                <TextField
-                  label="Vendor commission (₹)"
-                  inputMode="numeric"
-                  value={commission.vendorCommission ?? "0"}
-                  onChange={(vendorCommission) => setCommission({ ...commission, vendorCommission })}
-                />
-                <p className="text-xs text-slate-600">
-                  Vendor commission is a flat amount. It is written when activation is Success and settled offline.
-                </p>
-              </>
-            )}
-            <div className="flex justify-end gap-2">
-              <button type="button" className="btn-secondary text-xs" disabled={commissionBusy} onClick={() => setCommission(null)}>Cancel</button>
-              <button type="submit" className="btn-primary text-xs" disabled={commissionBusy}>{commissionBusy ? "Saving..." : "Save commission"}</button>
             </div>
           </form>
         )}

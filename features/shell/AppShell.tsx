@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard, Users, Store, PieChart, Percent, Wallet, ArrowLeftRight,
-  Landmark, LogOut, MessageSquare, Settings, Shield, ShieldCheck, Receipt, Scale, LayoutGrid,
+  Landmark, LogOut, MessageSquare, Settings, Shield, ShieldCheck, Receipt, Scale, BookOpen, LayoutGrid,
   ClipboardList,
   Fingerprint,
   HeartPulse,
@@ -42,6 +42,7 @@ const ICONS: Record<string, typeof LayoutDashboard> = {
   "/admin/reports": PieChart,
   "/admin/audit": ClipboardList,
   "/admin/earnings": Percent,
+  "/admin/platform-ledger": BookOpen,
   "/admin/admins": Shield,
   "/admin/auditors": Scale,
   "/admin/finance": Wallet,
