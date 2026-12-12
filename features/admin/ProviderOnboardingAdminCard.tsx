@@ -198,6 +198,7 @@ export function RetailerBankingAdminTab({
   onDone,
   onFail,
   view = "banking",
+  readOnly = false,
 }: {
   userId: string;
   token: string | null;
@@ -206,6 +207,8 @@ export function RetailerBankingAdminTab({
   onDone?: (msg: string) => void;
   onFail?: (err: unknown, fallback: string) => void;
   view?: "banking" | "providers" | "logs";
+  /** Hub admin may inspect bank details. Verification stays with a platform admin. */
+  readOnly?: boolean;
 }) {
   const [data, setData] = useState<RetailerProvidersResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -920,6 +923,7 @@ export function RetailerBankingAdminTab({
                       )}
                     </div>
 
+                    {!readOnly && (
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
@@ -935,6 +939,7 @@ export function RetailerBankingAdminTab({
                             : "Check & Verify Bank"}
                       </button>
                     </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5 text-[11px] text-slate-600">

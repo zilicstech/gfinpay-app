@@ -97,6 +97,7 @@ export function AgreementAdminCard({
   businessVerified,
   businessStatus,
   refreshKey,
+  readOnly = false,
   onChanged,
   onDone,
   onFail,
@@ -107,6 +108,8 @@ export function AgreementAdminCard({
   businessVerified: boolean;
   businessStatus: string;
   refreshKey?: number;
+  /** Hub admin on a retailer: status and PDF stay visible, generate/release/void/approve do not. */
+  readOnly?: boolean;
   onChanged: () => void;
   onDone: (msg: string) => void;
   onFail: (err: unknown, fallback: string) => void;
@@ -349,6 +352,7 @@ export function AgreementAdminCard({
             <p className="text-xs text-slate-700 leading-relaxed">
               The {msaLabel} can only be generated once the partner&apos;s Business Registration and Authorized Signatory are verified (<code className="font-mono font-bold">BUSINESS_VERIFIED</code>). Current status: <strong className="font-mono">{businessStatus || "PENDING"}</strong>.
             </p>
+            {!readOnly && (
             <div className="pt-2">
               <button
                 type="button"
@@ -358,12 +362,13 @@ export function AgreementAdminCard({
                 <Lock className="h-3.5 w-3.5" /> Generate {msaLabel} (Locked until Business Verified)
               </button>
             </div>
+            )}
           </div>
         </div>
       )}
 
       {/* Ready to Generate (Business Verified, No Active Agreement) */}
-      {effectiveBizVerified && !ag && (
+      {effectiveBizVerified && !ag && !readOnly && (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
           <div className="flex items-start gap-3">
             <Sparkles className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
@@ -431,6 +436,7 @@ export function AgreementAdminCard({
                 >
                   <Eye className="h-3.5 w-3.5" /> Preview Draft PDF
                 </button>
+                {!readOnly && (
                 <button
                   type="button"
                   disabled={busy}
@@ -439,6 +445,8 @@ export function AgreementAdminCard({
                 >
                   <Send className="h-3.5 w-3.5" /> Release to Partner
                 </button>
+                )}
+                {!readOnly && (
                 <button
                   type="button"
                   disabled={busy}
@@ -448,6 +456,7 @@ export function AgreementAdminCard({
                 >
                   <RefreshCw className="h-3.5 w-3.5" /> Regenerate Draft
                 </button>
+                )}
               </div>
             </div>
           )}
@@ -489,7 +498,7 @@ export function AgreementAdminCard({
                 >
                   <Download className="h-3.5 w-3.5" /> Download PDF
                 </button>
-                {ag.status === "ESIGN_PENDING" && (
+                {!readOnly && ag.status === "ESIGN_PENDING" && (
                   <button
                     type="button"
                     disabled={loading || busy}
@@ -500,6 +509,7 @@ export function AgreementAdminCard({
                     Pull Surepass eSign Status
                   </button>
                 )}
+                {!readOnly && (
                 <button
                   type="button"
                   disabled={busy}
@@ -508,6 +518,7 @@ export function AgreementAdminCard({
                 >
                   <RefreshCw className="h-3.5 w-3.5" /> Supersede &amp; Regenerate Draft
                 </button>
+                )}
               </div>
             </div>
           )}
@@ -539,6 +550,7 @@ export function AgreementAdminCard({
                   <Download className="h-3.5 w-3.5" /> Download Uploaded PDF
                 </button>
               </div>
+              {!readOnly && (
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-amber-200/80">
                 <input
                   value={reviewNote}
@@ -563,6 +575,7 @@ export function AgreementAdminCard({
                   <XCircle className="h-3.5 w-3.5" /> Reject (Request Re-upload)
                 </button>
               </div>
+              )}
             </div>
           )}
 
@@ -697,6 +710,7 @@ export function AgreementAdminCard({
               {showAudit ? "Hide" : "Show"} Agreement Audit Trail ({view?.events?.length ?? 0})
             </button>
 
+            {!readOnly && (
             <button
               type="button"
               onClick={() => setShowVoidForm((v) => !v)}
@@ -704,6 +718,7 @@ export function AgreementAdminCard({
             >
               <Trash2 className="h-3.5 w-3.5" /> Void Agreement
             </button>
+            )}
           </div>
 
           {showVoidForm && (
@@ -778,7 +793,7 @@ export function AgreementAdminCard({
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                {ag?.status === "DRAFT" && pdfModal.variant === "unsigned" && (
+                {!readOnly && ag?.status === "DRAFT" && pdfModal.variant === "unsigned" && (
                   <button
                     type="button"
                     disabled={busy}

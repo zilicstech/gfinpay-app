@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { api, openDetails } from "@/lib/api-client";
 import { when } from "@/lib/format";
-import { useSession } from "@/stores/session.store";
+import { useSession, isHubAdmin } from "@/stores/session.store";
 import { EmptyState, StatusPill } from "@/components/ui/primitives";
 import { Flash, FormModal, SelectField, useFlash } from "@/features/admin/AdminChrome";
 import { emptyRetailerDraft, RetailerOnboardFields, retailerDraftReady, type RetailerDraft } from "@/features/admin/retailer-form";
@@ -25,6 +25,7 @@ import type { UserRow } from "@/features/admin/types";
 
 export default function RetailersPage() {
   const token = useSession((s) => s.token);
+  const hubAdmin = isHubAdmin(useSession((s) => s.user?.userType));
   const router = useRouter();
   const flash = useFlash();
 
@@ -334,7 +335,7 @@ export default function RetailersPage() {
                           href={`/admin/retailers/${u.id}`}
                           className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl hover:bg-emerald-100 transition-colors"
                         >
-                          Manage
+                          {hubAdmin ? "View" : "Manage"}
                           <ArrowRight className="h-3 w-3" />
                         </Link>
                       </td>

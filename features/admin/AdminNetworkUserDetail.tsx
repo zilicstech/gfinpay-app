@@ -348,6 +348,7 @@ function PartnerInfoTab({
   onChanged,
   onDone,
   onFail,
+  canApprove = true,
 }: {
   section: "personal" | "business";
   user: UserDetail;
@@ -357,6 +358,8 @@ function PartnerInfoTab({
   onChanged: () => void;
   onDone: (msg: string) => void;
   onFail: (err: unknown, fallback: string) => void;
+  /** False for a hub admin viewing a retailer or distributor. */
+  canApprove?: boolean;
 }) {
   const [data, setData] = useState<AdminVerificationDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -942,6 +945,7 @@ function PartnerInfoTab({
                     </span>
                   </div>
                 </div>
+                {canApprove ? (
                 <div className="flex flex-wrap items-center gap-2.5">
                   <input
                     className="field text-xs bg-white flex-1 min-w-[16rem]"
@@ -967,6 +971,11 @@ function PartnerInfoTab({
                     Reject Personal Identity
                   </button>
                 </div>
+                ) : (
+                  <p className="text-xs text-slate-600">
+                    A platform admin approves personal identity. You can review the documents and status here.
+                  </p>
+                )}
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-5 py-3.5 text-xs text-emerald-950">
@@ -1300,7 +1309,7 @@ function PartnerInfoTab({
 
           {/* Admin Face Review Decision Controls */}
           <div className="space-y-2.5 pt-2 border-t border-slate-100">
-            {faceReviewStatus === "PENDING" ? (
+            {faceReviewStatus === "PENDING" && canApprove ? (
               <>
                 <input
                   className="field text-xs"
@@ -1327,6 +1336,10 @@ function PartnerInfoTab({
                   </button>
                 </div>
               </>
+            ) : faceReviewStatus === "PENDING" ? (
+              <p className="text-xs text-slate-600">
+                Face review is waiting for a platform admin.
+              </p>
             ) : (
               <div
                 className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
@@ -1370,6 +1383,7 @@ function PartnerInfoTab({
                 {storedDigilockerDocsCount} / {digilockerDocs.length} Stored
               </span>
             )}
+            {canApprove && (
             <button
               type="button"
               disabled={busy}
@@ -1379,6 +1393,7 @@ function PartnerInfoTab({
               <RefreshCw className="h-3.5 w-3.5" />
               Retry / Re-fetch Vault
             </button>
+            )}
           </div>
         </div>
 
@@ -1698,6 +1713,7 @@ function PartnerInfoTab({
                     )}
                   </div>
                 </div>
+                {canApprove ? (
                 <div className="flex flex-wrap items-center gap-2.5">
                   <input
                     className="field text-xs bg-white flex-1 min-w-[16rem]"
@@ -1722,6 +1738,11 @@ function PartnerInfoTab({
                     Reject Business
                   </button>
                 </div>
+                ) : (
+                  <p className="text-xs text-slate-600">
+                    A platform admin approves the business. You can review the registration and signatory here.
+                  </p>
+                )}
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-5 py-3.5 text-xs text-emerald-950">
@@ -1979,6 +2000,7 @@ function PartnerInfoTab({
                               </div>
                             </div>
 
+                            {canApprove ? (
                             <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
                               <input
                                 className="field text-xs flex-1 min-w-[14rem]"
@@ -2003,6 +2025,11 @@ function PartnerInfoTab({
                                 Mark Face Mismatch
                               </button>
                             </div>
+                            ) : (
+                              <p className="pt-2 border-t border-slate-100 text-xs text-slate-600">
+                                A platform admin reviews the signatory face match.
+                              </p>
+                            )}
                           </div>
 
                           {/* Signatory DigiLocker Documents */}
@@ -2336,6 +2363,7 @@ function PartnerInfoTab({
           businessVerified={businessVerified}
           businessStatus={businessStatus}
           refreshKey={refreshKey}
+          readOnly={!canApprove}
           onChanged={() => {
             refresh();
             onChanged();
@@ -2353,6 +2381,7 @@ function PartnerInfoTab({
             businessVerified={businessVerified}
             businessStatus={businessStatus}
             refreshKey={refreshKey}
+            readOnly={!canApprove}
             onChanged={() => {
               refresh();
               onChanged();
@@ -2485,6 +2514,7 @@ function PartnerInfoTab({
 
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-6 py-4">
               {!viewerDoc.reviewStatus || viewerDoc.reviewStatus === "PENDING" ? (
+                canApprove ? (
                 <>
                   <input
                     className="field text-xs flex-1 min-w-[16rem]"
@@ -2511,6 +2541,11 @@ function PartnerInfoTab({
                     </button>
                   </div>
                 </>
+                ) : (
+                  <p className="text-xs text-slate-600">
+                    A platform admin approves this document. You can still view it.
+                  </p>
+                )
               ) : (
                 <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
                   <div className="flex items-center gap-2 text-slate-700">
@@ -3013,9 +3048,11 @@ export function AdminDistributorDetail() {
             </div>
           </div>
 
+          {platformAdmin && (
           <div className="shrink-0">
             <ManageMenu actions={manageActions} variant="onDark" compactOnMobile />
           </div>
+          )}
         </div>
       </section>
 
@@ -3068,6 +3105,7 @@ export function AdminDistributorDetail() {
             userId={id}
             token={token}
             refreshKey={reverifyTick}
+            canApprove={platformAdmin}
             onChanged={() => load().catch(() => undefined)}
             onDone={(m) => flash.ok(m)}
             onFail={(e, f) => flash.fail(e, f)}
@@ -3300,6 +3338,11 @@ export function AdminRetailerDetail() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const param = new URLSearchParams(window.location.search).get("tab");
+    const staffOnly = param === "providers" || param === "logs" || param === "audit";
+    if (staffOnly && !platformAdmin) {
+      setTab("personal");
+      return;
+    }
     if (
       param === "personal" ||
       param === "business" ||
@@ -3312,7 +3355,7 @@ export function AdminRetailerDetail() {
     ) {
       setTab(param);
     }
-  }, []);
+  }, [platformAdmin]);
 
   useEffect(() => {
     if (token && id) {
@@ -3488,7 +3531,7 @@ export function AdminRetailerDetail() {
         },
       ]
       : []),
-    ...(user.status === "INACTIVE" || user.status === "SUSPENDED"
+    ...(platformAdmin && (user.status === "INACTIVE" || user.status === "SUSPENDED")
       ? [
         {
           label: "Activate retailer",
@@ -3497,7 +3540,7 @@ export function AdminRetailerDetail() {
         },
       ]
       : []),
-    ...(user.status === "APPROVED"
+    ...(platformAdmin && user.status === "APPROVED"
       ? [
         {
           label: "Activate retailer",
@@ -3713,16 +3756,18 @@ export function AdminRetailerDetail() {
             </div>
           </div>
 
+          {platformAdmin && (
           <div className="shrink-0">
             <ManageMenu actions={manageActions} variant="onDark" compactOnMobile />
           </div>
+          )}
         </div>
       </section>
 
       {/* Tabs & Content */}
       <section className="space-y-4">
         <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-1 w-fit">
-          {(["personal", "business", "banking", "providers", "logs", "transactions", "requests", ...(platformAdmin ? ["audit"] as const : [])] as const).map((key) => {
+          {(["personal", "business", "banking", ...(platformAdmin ? ["providers", "logs"] as const : []), "transactions", "requests", ...(platformAdmin ? ["audit"] as const : [])] as const).map((key) => {
             const isActive = tab === key;
             const count =
               key === "requests"
@@ -3777,6 +3822,7 @@ export function AdminRetailerDetail() {
             userId={id}
             token={token}
             refreshKey={reverifyTick}
+            canApprove={platformAdmin}
             onChanged={() => load().catch(() => undefined)}
             onDone={(m) => flash.ok(m)}
             onFail={(e, f) => flash.fail(e, f)}
@@ -3786,6 +3832,7 @@ export function AdminRetailerDetail() {
             userId={id}
             token={token}
             view="banking"
+            readOnly={!platformAdmin}
             refreshKey={reverifyTick}
             onChanged={() => load().catch(() => undefined)}
             onDone={(m) => flash.ok(m)}

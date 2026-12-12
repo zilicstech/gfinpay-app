@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { api, openDetails } from "@/lib/api-client";
 import { createdByLabel, when } from "@/lib/format";
-import { useSession } from "@/stores/session.store";
+import { useSession, isHubAdmin } from "@/stores/session.store";
 import { DataTable, EmptyState, PageHeader, StatusPill } from "@/components/ui/primitives";
 import { Flash, FormModal, SelectField, TextField, ViewLink, useFlash } from "@/features/admin/AdminChrome";
 import { InviteModal } from "@/features/onboarding/InviteModal";
@@ -23,6 +23,7 @@ import type { Hub, UserRow } from "@/features/admin/types";
 
 export default function DistributorsPage() {
   const token = useSession((s) => s.token);
+  const hubAdmin = isHubAdmin(useSession((s) => s.user?.userType));
   const router = useRouter();
   const flash = useFlash();
 
@@ -294,7 +295,7 @@ export default function DistributorsPage() {
                           href={`/admin/distributors/${u.id}`}
                           className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 hover:text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl hover:bg-emerald-100 transition-colors"
                         >
-                          Manage
+                          {hubAdmin ? "View" : "Manage"}
                           <ArrowRight className="h-3 w-3" />
                         </Link>
                       </td>
