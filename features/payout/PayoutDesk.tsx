@@ -83,6 +83,7 @@ export function PayoutDesk() {
   const [loading, setLoading] = useState(true);
 
   const [amount, setAmount] = useState("");
+  const [quote, setQuote] = useState<{ fee: number; totalDebit: number } | null>(null);
   const [transferMode, setTransferMode] = useState<"IMPS" | "NEFT" | "RTGS">("IMPS");
   const [remarks, setRemarks] = useState("Merchant bank settlement");
 
@@ -112,6 +113,26 @@ export function PayoutDesk() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!token) return;
+    const num = Number(amount);
+    if (!Number.isFinite(num) || num <= 0) {
+      setQuote(null);
+      return;
+    }
+    let cancelled = false;
+    api<{ fee: number; totalDebit: number }>(`/api/v1/payouts/quote?amount=${num}`, { token, silent: true })
+      .then((row) => {
+        if (!cancelled) setQuote(row);
+      })
+      .catch(() => {
+        if (!cancelled) setQuote(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, amount]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -148,10 +169,11 @@ export function PayoutDesk() {
       });
 
       setAmount("");
+      const feeNote = created.fee > 0 ? ` Wallet debit ${inr(created.amount + created.fee)} including a ${inr(created.fee)} platform fee.` : "";
       setOkMsg(
         created.status === "SUCCESS"
-          ? `Settlement payout of ${inr(created.amount)} succeeded! UTR: ${created.utr || created.reference}.`
-          : `Settlement payout of ${inr(created.amount)} initiated (${created.status}). Ref: ${created.reference}.`,
+          ? `Settlement payout of ${inr(created.amount)} succeeded! UTR: ${created.utr || created.reference}.${feeNote}`
+          : `Settlement payout of ${inr(created.amount)} initiated (${created.status}). Ref: ${created.reference}.${feeNote}`,
       );
       await loadAll();
       loadProfile().catch(() => undefined);
@@ -403,6 +425,11 @@ export function PayoutDesk() {
                 required
               />
             </div>
+            {quote && quote.fee > 0 && (
+              <p className="mt-1.5 text-xs text-slate-600">
+                Platform fee {inr(quote.fee)}. Wallet debit {inr(quote.totalDebit)}.
+              </p>
+            )}
           </label>
 
           <label className="block text-xs font-semibold text-slate-700">

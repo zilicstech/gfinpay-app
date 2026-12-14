@@ -142,7 +142,7 @@ export type CommissionSlab = {
   id?: string;
   slabMin: number;
   slabMax: number;
-  source: "BANK" | "CUSTOMER";
+  source: "BANK" | "CUSTOMER" | "RETAILER";
   mode: "FIXED" | "PERCENT";
   value: number;
   customerChargeMin: number;

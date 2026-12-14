@@ -13,7 +13,7 @@ type SlabDraft = {
   key: string;
   slabMin: string;
   slabMax: string;
-  source: "BANK" | "CUSTOMER";
+  source: "BANK" | "CUSTOMER" | "RETAILER";
   mode: "FIXED" | "PERCENT";
   value: string;
   customerChargeMin: string;
@@ -26,9 +26,7 @@ type SlabDraft = {
 type Draft = {
   serviceCode: string;
   name: string;
-  customerCapable: boolean;
   slabs: SlabDraft[];
-  vendorCommission?: string;
 };
 
 function money(raw: string) {
@@ -41,7 +39,7 @@ function toDraft(slab: CommissionSlab, index: number): SlabDraft {
     key: slab.id ?? `slab-${index}`,
     slabMin: String(slab.slabMin ?? 0),
     slabMax: String(slab.slabMax ?? OPEN_ENDED),
-    source: slab.source === "CUSTOMER" ? "CUSTOMER" : "BANK",
+    source: slab.source === "CUSTOMER" || slab.source === "RETAILER" ? slab.source : "BANK",
     mode: slab.mode === "PERCENT" ? "PERCENT" : "FIXED",
     value: String(slab.value ?? 0),
     customerChargeMin: String(slab.customerChargeMin ?? 0),
@@ -153,9 +151,7 @@ export function CommissionsConsole({ token }: { token: string | null }) {
     setDraft({
       serviceCode: row.serviceCode,
       name: row.name || row.serviceCode,
-      customerCapable: row.customerCapable,
       slabs: slabs.length > 0 ? slabs.map(toDraft) : [emptySlab("0")],
-      vendorCommission: row.serviceCode === "HOSPI_CASH" ? String(row.vendorCommission ?? 0) : undefined,
     });
   }
 
@@ -190,11 +186,16 @@ export function CommissionsConsole({ token }: { token: string | null }) {
     const max = money(slab.slabMax);
     const amount = max >= OPEN_ENDED || max <= 0 ? Math.max(min, 1000) : Math.round((min + max) / 2);
     const value = money(slab.value);
-    const floor = slab.source === "CUSTOMER" && slab.mode === "PERCENT" ? money(slab.customerChargeMin) : 0;
+    const floor = slab.source !== "BANK" && slab.mode === "PERCENT" ? money(slab.customerChargeMin) : 0;
     const commission = slab.mode === "PERCENT" ? Math.max((amount * value) / 100, floor) : value;
     const share = (pct: string) => (commission * money(pct)) / 100;
-    const customerPays = slab.source === "CUSTOMER" ? amount + commission : amount;
-    return `On ${inr(amount)} the commission is ${inr(commission)}: retailer ${inr(share(slab.retailerSplit))}, distributor ${inr(share(slab.distributorSplit))}, hub ${inr(share(slab.hubSplit))}, platform ${inr(share(slab.platformSplit))}. The customer pays ${inr(customerPays)}.`;
+    const takenFrom =
+      slab.source === "CUSTOMER"
+        ? `The customer pays ${inr(amount + commission)}.`
+        : slab.source === "RETAILER"
+          ? `The retailer wallet is debited an extra ${inr(commission)}.`
+          : "The bank pays this commission.";
+    return `On ${inr(amount)} the commission is ${inr(commission)}: retailer ${inr(share(slab.retailerSplit))}, distributor ${inr(share(slab.distributorSplit))}, hub ${inr(share(slab.hubSplit))}, platform ${inr(share(slab.platformSplit))}. ${takenFrom}`;
   }
 
   async function save(e: FormEvent) {
@@ -217,13 +218,12 @@ export function CommissionsConsole({ token }: { token: string | null }) {
             mode: slab.mode,
             value: money(slab.value),
             customerChargeMin:
-              slab.source === "CUSTOMER" && slab.mode === "PERCENT" ? money(slab.customerChargeMin) : 0,
+              slab.source !== "BANK" && slab.mode === "PERCENT" ? money(slab.customerChargeMin) : 0,
             retailerSplit: money(slab.retailerSplit),
             distributorSplit: money(slab.distributorSplit),
             hubSplit: money(slab.hubSplit),
             platformSplit: money(slab.platformSplit),
           })),
-          ...(draft.vendorCommission != null ? { vendorCommission: money(draft.vendorCommission) } : {}),
         }),
       });
       flash.ok(`Commission saved for ${draft.name}.`);
@@ -241,7 +241,7 @@ export function CommissionsConsole({ token }: { token: string | null }) {
       <div>
         <h3 className="font-display text-xl font-bold text-navy-950">Service commissions</h3>
         <p className="mt-0.5 text-xs text-slate-500">
-          Each service can be priced in amount slabs, for example {inr(1)} – {inr(1000)} and then {inr(1001)} – {inr(2000)}. Slabs include both ends and cannot overlap. Bank means the provider pays the commission. Customer means it is collected on top of the transaction.
+          Every service uses the same commission: an amount slab, where the commission is taken from, and how it is split. Slabs include both ends and cannot overlap. Bank means the provider pays it. Customer means it is added on top of the transaction. Retailer means it is deducted from the retailer wallet. The split is the same for all three.
         </p>
       </div>
       <Flash message={flash.message} error={flash.error} />
@@ -291,13 +291,13 @@ export function CommissionsConsole({ token }: { token: string | null }) {
                               {bandLabel(slab.slabMin, slab.slabMax)}
                             </td>
                             <td className="py-2 pr-4">
-                              <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${slab.source === "CUSTOMER" ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>
-                                {slab.source}
+                              <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${slab.source === "CUSTOMER" ? "bg-amber-50 text-amber-800" : slab.source === "RETAILER" ? "bg-sky-50 text-sky-800" : "bg-emerald-50 text-emerald-800"}`}>
+                                {slab.source === "RETAILER" ? "RETAILER" : slab.source}
                               </span>
                             </td>
                             <td className="py-2 pr-4 text-xs font-semibold text-navy-950">
                               {slab.mode === "PERCENT" ? `${slab.value}%` : inr(slab.value)}
-                              {slab.source === "CUSTOMER" && slab.mode === "PERCENT" && slab.customerChargeMin > 0
+                              {slab.source !== "BANK" && slab.mode === "PERCENT" && slab.customerChargeMin > 0
                                 ? ` · min ${inr(slab.customerChargeMin)}`
                                 : ""}
                             </td>
@@ -326,11 +326,6 @@ export function CommissionsConsole({ token }: { token: string | null }) {
         {draft && (
           <form onSubmit={save} className="space-y-4">
             <p className="text-sm font-bold text-navy-950">{draft.name}</p>
-            {!draft.customerCapable && (
-              <p className="text-xs text-slate-500">
-                This service pays the retailer from the bank, so nothing extra is collected from the customer.
-              </p>
-            )}
             {draft.slabs.map((slab, index) => {
               const total = slabTotal(slab);
               const totalOk = Math.abs(total - 100) < 0.001 || (money(slab.value) === 0 && total === 0);
@@ -364,20 +359,16 @@ export function CommissionsConsole({ token }: { token: string | null }) {
                     />
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {(["BANK", "CUSTOMER"] as const).map((source) => {
-                      const blocked = source === "CUSTOMER" && !draft.customerCapable;
-                      return (
-                        <button
-                          key={source}
-                          type="button"
-                          disabled={blocked}
-                          onClick={() => patch(slab.key, { source })}
-                          className={`rounded-xl px-3 py-1.5 text-xs font-bold ${slab.source === source ? "bg-navy-950 text-white" : "border border-slate-200 text-slate-600"} ${blocked ? "cursor-not-allowed opacity-40" : ""}`}
-                        >
-                          {source === "BANK" ? "From bank" : "From customer"}
-                        </button>
-                      );
-                    })}
+                    {(["BANK", "CUSTOMER", "RETAILER"] as const).map((source) => (
+                      <button
+                        key={source}
+                        type="button"
+                        onClick={() => patch(slab.key, { source })}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-bold ${slab.source === source ? "bg-navy-950 text-white" : "border border-slate-200 text-slate-600"}`}
+                      >
+                        {source === "BANK" ? "From bank" : source === "CUSTOMER" ? "From customer" : "From retailer"}
+                      </button>
+                    ))}
                     {(["FIXED", "PERCENT"] as const).map((mode) => (
                       <button
                         key={mode}
@@ -396,7 +387,7 @@ export function CommissionsConsole({ token }: { token: string | null }) {
                       value={slab.value}
                       onChange={(value) => patch(slab.key, { value })}
                     />
-                    {slab.source === "CUSTOMER" && slab.mode === "PERCENT" && (
+                    {slab.source !== "BANK" && slab.mode === "PERCENT" && (
                       <TextField
                         label="Minimum charge (₹)"
                         inputMode="numeric"
@@ -434,17 +425,6 @@ export function CommissionsConsole({ token }: { token: string | null }) {
                   <li key={gap}>{gap}</li>
                 ))}
               </ul>
-            )}
-            {draft.vendorCommission != null && (
-              <>
-                <TextField
-                  label="Vendor commission (₹)"
-                  inputMode="numeric"
-                  value={draft.vendorCommission}
-                  onChange={(vendorCommission) => setDraft({ ...draft, vendorCommission })}
-                />
-                <p className="text-xs text-slate-600">Vendor commission is a flat amount. It is written when activation is Success and settled offline.</p>
-              </>
             )}
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
